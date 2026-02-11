@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Agora Neon Flappy</title>
+    <style>
+        :root {
+            --primary: #0096ff;
+            --primary-hover: #007acc;
+            --bg: #020617;
+            --surface: #0f172a;
+            --text: #f8fafc;
+            --radius: 16px;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background: var(--bg);
+            color: var(--text);
+            font-family: system-ui, -apple-system, sans-serif;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            touch-action: none;
+        }
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 400px;
+            height: 100vh;
+            max-height: 700px;
+            background: #000;
+            box-shadow: 0 0 50px rgba(0,0,0,0.8);
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(2, 6, 23, 0.9);
+            z-index: 10;
+        }
+        .hidden { display: none; }
+        .card {
+            background: var(--surface);
+            padding: 32px;
+            border-radius: var(--radius);
+            text-align: center;
+            border: 1px solid #1e293b;
+            width: 80%;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+        .agora-logo {
+            width: 140px;
+            margin-bottom: 24px;
+            filter: drop-shadow(0 0 8px rgba(0, 150, 255, 0.5));
+        }
+        .watermark {
+            position: absolute;
+            bottom: 120px;
+            right: 20px;
+            width: 80px;
+            opacity: 0.4;
+            pointer-events: none;
+            z-index: 4;
+        }
+        h1 { margin: 0 0 8px; font-size: 1.8rem; letter-spacing: -0.5px; }
+        p { color: #94a3b8; margin-bottom: 24px; font-size: 0.95rem; }
+        button {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 14px 28px;
+            border-radius: 10px;
+            font-size: 1rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s;
+            width: 100%;
+        }
+        button:hover { background: var(--primary-hover); transform: translateY(-2px); }
+        #score-display {
+            position: absolute;
+            top: 40px;
+            width: 100%;
+            text-align: center;
+            font-size: 4rem;
+            font-weight: 900;
+            text-shadow: 0 4px 10px rgba(0,0,0,0.5);
+            z-index: 5;
+            pointer-events: none;
+            color: #fff;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="score-display">0</div>
+    <img src="https://cdn.prod.website-files.com/660affa848e8af81bdd03909/66ab7f671fb90c022fb7f1dc_Agora%20Logo%20Crisp.webp" class="watermark" alt="Agora">
+    
+    <div id="start-screen" class="overlay">
+        <div class="card">
+            <img src="https://cdn.prod.website-files.com/660affa848e8af81bdd03909/66ab7f671fb90c022fb7f1dc_Agora%20Logo%20Crisp.webp" class="agora-logo" alt="Agora Logo">
+            <h1>NEON FLIGHT</h1>
+            <p>Tap or space to fly</p>
+            <button onclick="startGame()">LAUNCH</button>
+        </div>
+    </div>
+
+    <div id="game-over-screen" class="overlay hidden">
+        <div class="card">
+            <img src="https://cdn.prod.website-files.com/660affa848e8af81bdd03909/66ab7f671fb90c022fb7f1dc_Agora%20Logo%20Crisp.webp" class="agora-logo" alt="Agora Logo">
+            <h1>SYSTEM CRASH</h1>
+            <p id="final-score">Score: 0</p>
+            <button onclick="startGame()">RESTART</button>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreDisplay = document.getElementById('score-display');
+    const startScreen = document.getElementById('start-screen');
+    const gameOverScreen = document.getElementById('game-over-screen');
+    const finalScoreTxt = document.getElementById('final-score');
+
+    const assets = {
+        bird: new Image(),
+        bg: new Image(),
+        pipe: new Image(),
+        base: new Image()
+    };
+    assets.bird.src = 'https://raw.githubusercontent.com/samuelcust/flappy-bird-assets/master/sprites/bluebird-midflap.png';
+    assets.bg.src = 'https://raw.githubusercontent.com/samuelcust/flappy-bird-assets/master/sprites/background-night.png';
+    assets.pipe.src = 'https://raw.githubusercontent.com/samuelcust/flappy-bird-assets/master/sprites/pipe-green.png';
+    assets.base.src = 'https://raw.githubusercontent.com/samuelcust/flappy-bird-assets/master/sprites/base.png';
+
+    const sounds = {
+        wing: new Audio('https://raw.githubusercontent.com/hugolesta/flappy-bird-clone/3f01e978a066ee9b2118c9126586e53f00e4d192/FlappyBirdAssets/Audio/sfx_wing.wav'),
+        point: new Audio('https://raw.githubusercontent.com/hugolesta/flappy-bird-clone/3f01e978a066ee9b2118c9126586e53f00e4d192/FlappyBirdAssets/Audio/sfx_point.wav'),
+        hit: new Audio('https://raw.githubusercontent.com/hugolesta/flappy-bird-clone/3f01e978a066ee9b2118c9126586e53f00e4d192/FlappyBirdAssets/Audio/sfx_hit.wav'),
+        die: new Audio('https://raw.githubusercontent.com/hugolesta/flappy-bird-clone/3f01e978a066ee9b2118c9126586e53f00e4d192/FlappyBirdAssets/Audio/sfx_die.wav')
+    };
+
+    function playSound(name) {
+        const s = sounds[name];
+        if (s) {
+            s.currentTime = 0;
+            s.play().catch(() => {});
+        }
+    }
+
+    let gameState = 'START';
+    let lastTime = performance.now();
+    let score = 0;
+    let globalHue = 0;
+    
+    const bird = {
+        x: 60,
+        y: 0,
+        w: 34,
+        h: 24,
+        velocity: 0,
+        gravity: 0.28,
+        jump: -5.2,
+        rotation: 0
+    };
+
+    let pipes = [];
+    const pipeConfig = {
+        width: 52,
+        gap: 130,
+        speed: 2.8,
+        spawnRate: 1300
+    };
+
+    let baseOffset = 0;
+    let lastSpawn = 0;
+
+    function resize() {
+        const container = document.getElementById('game-container');
+        canvas.width = container.clientWidth;
+        canvas.height = container.clientHeight;
+        if (gameState === 'START') bird.y = canvas.height / 2;
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+
+    function jump() {
+        if (gameState === 'PLAYING') {
+            bird.velocity = bird.jump;
+            playSound('wing');
+        } else if (gameState === 'START') {
+            startGame();
+        }
+    }
+
+    window.addEventListener('keydown', (e) => { if (e.code === 'Space') jump(); });
+    canvas.addEventListener('touchstart', (e) => { e.preventDefault(); jump(); }, {passive: false});
+    canvas.addEventListener('mousedown', (e) => { jump(); });
+
+    function startGame() {
+        score = 0;
+        scoreDisplay.innerText = '0';
+        bird.y = canvas.height / 2;
+        bird.velocity = 0;
+        pipes = [];
+        globalHue = 0;
+        gameState = 'PLAYING';
+        startScreen.classList.add('hidden');
+        gameOverScreen.classList.add('hidden');
+        lastSpawn = performance.now();
+    }
+
+    function gameOver() {
+        if (gameState === 'GAMEOVER') return;
+        gameState = 'GAMEOVER';
+        playSound('hit');
+        setTimeout(() => playSound('die'), 150);
+        finalScoreTxt.innerText = `Score: ${score}`;
+        gameOverScreen.classList.remove('hidden');
+    }
+
+    function update(dt) {
+        if (gameState !== 'PLAYING') return;
+
+        const deltaRatio = dt / 16.67;
+        bird.velocity += bird.gravity * deltaRatio;
+        bird.y += bird.velocity * deltaRatio;
+        bird.rotation = Math.min(Math.PI / 3, Math.max(-Math.PI / 6, bird.velocity * 0.12));
+
+        if (bird.y + bird.h > canvas.height - 112 || bird.y < -20) gameOver();
+
+        baseOffset = (baseOffset + pipeConfig.speed * deltaRatio) % 24;
+        globalHue = (globalHue + 1.5 * deltaRatio) % 360;
+
+        if (performance.now() - lastSpawn > pipeConfig.spawnRate) {
+            const minH = 80;
+            const maxH = canvas.height - 112 - pipeConfig.gap - minH;
+            const h = Math.floor(Math.random() * (maxH - minH + 1)) + minH;
+            pipes.push({ x: canvas.width, y: h, passed: false, hue: globalHue });
+            lastSpawn = performance.now();
+        }
+
+        pipes.forEach((p, i) => {
+            p.x -= pipeConfig.speed * deltaRatio;
+
+            if (bird.x + bird.w - 5 > p.x && 
+                bird.x + 5 < p.x + pipeConfig.width && 
+                (bird.y + 5 < p.y || bird.y + bird.h - 5 > p.y + pipeConfig.gap)) {
+                gameOver();
+            }
+
+            if (!p.passed && bird.x > p.x + pipeConfig.width) {
+                score++;
+                scoreDisplay.innerText = score;
+                p.passed = true;
+                playSound('point');
+            }
+
+            if (p.x + pipeConfig.width < -50) pipes.splice(i, 1);
+        });
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        for (let i = 0; i <= canvas.width / 288 + 1; i++) {
+            ctx.drawImage(assets.bg, i * 288, 0, 288, canvas.height);
+        }
+
+        pipes.forEach(p => {
+            ctx.save();
+            ctx.filter = `hue-rotate(${p.hue}deg) brightness(1.4) saturate(1.2)`;
+            ctx.save();
+            ctx.translate(p.x + pipeConfig.width / 2, p.y);
+            ctx.scale(1, -1);
+            ctx.drawImage(assets.pipe, -pipeConfig.width / 2, 0, pipeConfig.width, 500);
+            ctx.restore();
+            ctx.drawImage(assets.pipe, p.x, p.y + pipeConfig.gap, pipeConfig.width, 500);
+            ctx.restore();
+        });
+
+        for (let i = 0; i <= canvas.width / 336 + 1; i++) {
+            ctx.drawImage(assets.base, i * 336 - baseOffset, canvas.height - 112, 336, 112);
+        }
+
+        ctx.save();
+        ctx.translate(bird.x + bird.w / 2, bird.y + bird.h / 2);
+        ctx.rotate(bird.rotation);
+        ctx.drawImage(assets.bird, -bird.w / 2, -bird.h / 2, bird.w, bird.h);
+        ctx.restore();
+    }
+
+    function loop(t) {
+        const dt = Math.min(t - lastTime, 100);
+        lastTime = t;
+        update(dt);
+        draw();
+        requestAnimationFrame(loop);
+    }
+
+    requestAnimationFrame(loop);
+</script>
+
+</body>
+</html>
